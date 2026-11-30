@@ -15,6 +15,7 @@ import {
   updateOrderBadgeSettings,
   getOrderDropdownOptions,
   updateOrderDropdownOptions,
+  getOrderWorkerOptions,
 } from '../controllers/order.controller.js';
 import { verifyToken, requirePermission, requireAnyPermission } from '../middlewares/auth.middleware.js';
 import { uploadOrderPhotos } from '../middlewares/upload.middleware.js';
@@ -33,6 +34,14 @@ router.route('/orders/badge-settings')
 router.route('/orders/dropdown-options')
   .get(verifyToken, getOrderDropdownOptions)
   .put(verifyToken, requireAnyPermission('orders:edit', 'orders:create'), updateOrderDropdownOptions);
+
+// Worker name options for Order section dropdowns (accessible without workers:view)
+router.get(
+  '/orders/worker-options',
+  verifyToken,
+  requireAnyPermission('orders:view', 'orders:create', 'orders:edit', 'orders:worker_dates', 'workers:view'),
+  getOrderWorkerOptions
+);
 
 // CRUD Operations: Available to users with corresponding permissions
 router.route('/orders')

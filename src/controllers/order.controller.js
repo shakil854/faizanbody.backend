@@ -207,3 +207,15 @@ export const updateOrderDropdownOptions = asyncHandler(async (req, res) => {
   return ApiResponse.success(res, updated, 'Order dropdown options updated successfully');
 });
 
+/**
+ * Get worker names list for Order section dropdowns (safe: returns only id & name, no sensitive data)
+ */
+export const getOrderWorkerOptions = asyncHandler(async (req, res) => {
+  const { workerService } = await import('../services/worker.service.js');
+  const workers = await workerService.getAllWorkers({});
+  const list = Array.isArray(workers)
+    ? workers.map((w) => ({ id: w.id, name: w.name })).filter((w) => w.name)
+    : [];
+  return ApiResponse.success(res, list, 'Order worker options retrieved');
+});
+
