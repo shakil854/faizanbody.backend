@@ -44,6 +44,7 @@ function formatTxRow(r) {
     from_type: r.from_type || 'general',
     from_id: r.from_id ? Number(r.from_id) : null,
     from_label: r.from_label || 'General',
+    from_mode: r.from_mode || 'khata',
     from_linked_tx_id: r.from_linked_tx_id ? Number(r.from_linked_tx_id) : null,
     to_type: r.to_type || 'general',
     to_id: r.to_id ? Number(r.to_id) : null,
@@ -368,6 +369,7 @@ class UpiRojmedService {
     const entryType = payload.entry_type === 'javak' ? 'javak' : 'aavak';
     const fromType = VALID_TYPES.includes(payload.from_type) ? payload.from_type : 'general';
     const toType = VALID_TYPES.includes(payload.to_type) ? payload.to_type : 'general';
+    const fromMode = payload.from_mode === 'balance' ? 'balance' : 'khata';
     const toMode = payload.to_mode === 'balance' ? 'balance' : 'khata';
     const fromId = fromType === 'general' ? null : (payload.from_id ? Number(payload.from_id) : null);
     const toId = toType === 'general' ? null : (payload.to_id ? Number(payload.to_id) : null);
@@ -389,10 +391,10 @@ class UpiRojmedService {
       (payload.particulars || '').trim() ||
       (entryType === 'aavak' ? `${fromLabel} ➔ ${toLabel}` : `${fromLabel} ➔ ${toLabel}`);
 
-    // On AAVAK: only `from` (who paid us) gets a Jama entry in their Khata; `to` holds our UPI balance.
-    // On JAVAK: only `to` (who we paid) gets an Udhar/Upad entry in their Khata; `from` deducts from held UPI balance.
+    // On AAVAK: `from` (who paid us) gets a Khata entry only if `fromMode === 'khata'`.
+    // On JAVAK: `to` (who we paid) gets a Khata entry only if `toMode === 'khata'`.
     const fromLinkedTxId =
-      entryType === 'aavak'
+      entryType === 'aavak' && fromMode === 'khata'
         ? await this._createSideLinkedEntry({
           side: 'from',
           type: fromType,
@@ -420,9 +422,9 @@ class UpiRojmedService {
     try {
       const [res] = await db.query(
         `INSERT INTO upi_transactions
-          (date, entry_type, amount, particulars, from_type, from_id, from_label, from_linked_tx_id,
+          (date, entry_type, amount, particulars, from_type, from_id, from_label, from_mode, from_linked_tx_id,
            to_type, to_id, to_label, to_mode, to_linked_tx_id, notes, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           cleanDate,
           entryType,
@@ -431,6 +433,7 @@ class UpiRojmedService {
           fromType,
           fromId,
           fromLabel,
+          fromMode,
           fromLinkedTxId,
           toType,
           toId,
@@ -454,6 +457,7 @@ class UpiRojmedService {
         from_type: fromType,
         from_id: fromId,
         from_label: fromLabel,
+        from_mode: fromMode,
         from_linked_tx_id: fromLinkedTxId,
         to_type: toType,
         to_id: toId,
@@ -481,6 +485,7 @@ class UpiRojmedService {
     const entryType = payload.entry_type === 'javak' ? 'javak' : 'aavak';
     const fromType = VALID_TYPES.includes(payload.from_type) ? payload.from_type : 'general';
     const toType = VALID_TYPES.includes(payload.to_type) ? payload.to_type : 'general';
+    const fromMode = payload.from_mode === 'balance' ? 'balance' : 'khata';
     const toMode = payload.to_mode === 'balance' ? 'balance' : 'khata';
     const fromId = fromType === 'general' ? null : (payload.from_id ? Number(payload.from_id) : null);
     const toId = toType === 'general' ? null : (payload.to_id ? Number(payload.to_id) : null);
@@ -506,7 +511,7 @@ class UpiRojmedService {
       const cleanParticulars = (payload.particulars || '').trim() || `${fromLabel} ➔ ${toLabel}`;
 
       const fromLinkedTxId =
-        entryType === 'aavak'
+        entryType === 'aavak' && fromMode === 'khata'
           ? await this._createSideLinkedEntry({
             side: 'from',
             type: fromType,
@@ -534,7 +539,7 @@ class UpiRojmedService {
       await db.query(
         `UPDATE upi_transactions
          SET date = ?, entry_type = ?, amount = ?, particulars = ?,
-             from_type = ?, from_id = ?, from_label = ?, from_linked_tx_id = ?,
+             from_type = ?, from_id = ?, from_label = ?, from_mode = ?, from_linked_tx_id = ?,
              to_type = ?, to_id = ?, to_label = ?, to_mode = ?, to_linked_tx_id = ?, notes = ?
          WHERE id = ?`,
         [
@@ -545,6 +550,7 @@ class UpiRojmedService {
           fromType,
           fromId,
           fromLabel,
+          fromMode,
           fromLinkedTxId,
           toType,
           toId,

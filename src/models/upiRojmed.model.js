@@ -37,6 +37,7 @@ export const UpiTransactionModel = {
     from_type: "VARCHAR(30) NOT NULL DEFAULT 'general'",
     from_id: 'INT NULL',
     from_label: 'VARCHAR(255) NULL',
+    from_mode: "VARCHAR(20) NOT NULL DEFAULT 'khata'",
     from_linked_tx_id: 'INT NULL',
     to_type: "VARCHAR(30) NOT NULL DEFAULT 'general'",
     to_id: 'INT NULL',
