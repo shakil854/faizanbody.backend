@@ -145,9 +145,19 @@ class UpiRojmedService {
       const key = cleanType === 'general' ? 'general:0' : `${cleanType}:${id}`;
       const cleanLabel = cleanType === 'general' ? 'પોતાનું UPI (General)' : (label || `${cleanType} #${id}`);
       if (!heldMap.has(key)) {
-        heldMap.set(key, { type: cleanType, id: cleanType === 'general' ? 0 : id, label: cleanLabel, balance: 0 });
+        heldMap.set(key, {
+          type: cleanType,
+          id: cleanType === 'general' ? 0 : id,
+          label: cleanLabel,
+          total_in: 0,
+          total_out: 0,
+          balance: 0,
+        });
       }
-      heldMap.get(key).balance += delta;
+      const entry = heldMap.get(key);
+      if (delta >= 0) entry.total_in += delta;
+      else entry.total_out += Math.abs(delta);
+      entry.balance += delta;
     };
 
     allRows
@@ -164,7 +174,12 @@ class UpiRojmedService {
       });
 
     const accountBalances = Array.from(heldMap.values())
-      .map((b) => ({ ...b, balance: Number(b.balance.toFixed(2)) }))
+      .map((b) => ({
+        ...b,
+        total_in: Number(b.total_in.toFixed(2)),
+        total_out: Number(b.total_out.toFixed(2)),
+        balance: Number(b.balance.toFixed(2)),
+      }))
       .filter((b) => b.balance !== 0)
       .sort((a, b) => Math.abs(b.balance) - Math.abs(a.balance));
 
@@ -179,6 +194,91 @@ class UpiRojmedService {
       closing_silak: Number(closingSilak.toFixed(2)),
       account_balances: accountBalances,
       total_entries_count: dayRows.length,
+    };
+  }
+
+  async getAccountLedger({ type = 'general', id = 0, date = '' } = {}) {
+    const cleanType = VALID_TYPES.includes(type) ? type : 'general';
+    const numId = cleanType === 'general' ? 0 : Number(id) || 0;
+    const targetDate = formatLocalDate(date) || getTodayDate();
+
+    let allRows = [];
+    try {
+      const [rows] = await db.query('SELECT * FROM upi_transactions ORDER BY date DESC, id DESC');
+      allRows = (rows || []).map(formatTxRow);
+    } catch (err) {
+      allRows = memoryUpiTransactions
+        .map(formatTxRow)
+        .sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id - a.id);
+    }
+
+    const matchesSide = (sideType, sideId) => {
+      if (cleanType === 'general') return (sideType || 'general') === 'general';
+      return sideType === cleanType && Number(sideId) === numId;
+    };
+
+    const transactions = [];
+    let totalIn = 0;
+    let totalOut = 0;
+    let resolvedLabel = cleanType === 'general' ? 'પોતાનું UPI (General)' : `${cleanType} #${numId}`;
+
+    for (const r of allRows) {
+      if (r.date > targetDate) continue;
+
+      if (r.entry_type === 'javak') {
+        if (matchesSide(r.from_type, r.from_id)) {
+          if (r.from_label && cleanType !== 'general') resolvedLabel = r.from_label;
+          totalOut += r.amount;
+          transactions.push({
+            id: r.id,
+            date: r.date,
+            direction: 'out',
+            entry_type: r.entry_type,
+            amount: r.amount,
+            counterparty: r.to_label || 'General',
+            particulars: r.particulars,
+            notes: r.notes,
+          });
+        } else if (this._isBalanceTransfer(r) && matchesSide(r.to_type, r.to_id)) {
+          if (r.to_label && cleanType !== 'general') resolvedLabel = r.to_label;
+          totalIn += r.amount;
+          transactions.push({
+            id: r.id,
+            date: r.date,
+            direction: 'in',
+            entry_type: r.entry_type,
+            amount: r.amount,
+            counterparty: r.from_label || 'General',
+            particulars: r.particulars,
+            notes: r.notes,
+          });
+        }
+      } else if (!this._isDirectKhataPassThrough(r) && matchesSide(r.to_type, r.to_id)) {
+        if (r.to_label && cleanType !== 'general') resolvedLabel = r.to_label;
+        totalIn += r.amount;
+        transactions.push({
+          id: r.id,
+          date: r.date,
+          direction: 'in',
+          entry_type: r.entry_type,
+          amount: r.amount,
+          counterparty: r.from_label || 'General',
+          particulars: r.particulars,
+          notes: r.notes,
+        });
+      }
+    }
+
+    return {
+      account: {
+        type: cleanType,
+        id: numId,
+        label: resolvedLabel,
+        total_in: Number(totalIn.toFixed(2)),
+        total_out: Number(totalOut.toFixed(2)),
+        balance: Number((totalIn - totalOut).toFixed(2)),
+      },
+      transactions,
     };
   }
 

@@ -3,6 +3,7 @@ import {
   getDailyUpiRojmed,
   getUpiRojmedSummary,
   getUpiRojmedOptions,
+  getUpiAccountLedger,
   getUpiAccounts,
   createUpiAccount,
   updateUpiAccount,
@@ -17,6 +18,7 @@ const router = Router();
 
 router.get('/upi-rojmed/daily', verifyToken, requirePermission('rojmed:view'), getDailyUpiRojmed);
 router.get('/upi-rojmed/summary', verifyToken, requirePermission('rojmed:view'), getUpiRojmedSummary);
+router.get('/upi-rojmed/account-ledger', verifyToken, requirePermission('rojmed:view'), getUpiAccountLedger);
 router.get(
   '/upi-rojmed/options',
   verifyToken,

@@ -20,6 +20,12 @@ export const getUpiRojmedOptions = asyncHandler(async (req, res) => {
   return ApiResponse.success(res, options, 'UPI Rojmed account options retrieved');
 });
 
+export const getUpiAccountLedger = asyncHandler(async (req, res) => {
+  const { type = 'general', id = 0, date = '' } = req.query || {};
+  const ledger = await upiRojmedService.getAccountLedger({ type, id, date });
+  return ApiResponse.success(res, ledger, 'UPI account ledger retrieved successfully');
+});
+
 export const getUpiAccounts = asyncHandler(async (req, res) => {
   const accounts = await upiRojmedService.getUpiAccounts();
   return ApiResponse.success(res, accounts, 'UPI accounts retrieved');
