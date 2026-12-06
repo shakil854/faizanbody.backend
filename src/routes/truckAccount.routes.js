@@ -32,7 +32,7 @@ router.route('/truck-accounts/:id/entries')
 
 router.route('/truck-accounts/:id/entries/:entryId')
   .put(verifyToken, requirePermission('truck_accounts:khata'), updateTruckAccountEntry)
-  .delete(verifyToken, requirePermission('truck_accounts:khata'), deleteTruckAccountEntry);
+  .delete(verifyToken, requirePermission('truck_accounts:khata_delete'), deleteTruckAccountEntry);
 
 // Truck Account Cycles (Settle / Reopen - Gated by truck_accounts:khata)
 router.post('/truck-accounts/:id/settle-cycle', verifyToken, requirePermission('truck_accounts:khata'), settleTruckAccountCycle);

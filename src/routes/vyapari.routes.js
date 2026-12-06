@@ -32,7 +32,7 @@ router.route('/vyapari-accounts/:id/entries')
 
 router.route('/vyapari-accounts/:id/entries/:entryId')
   .put(verifyToken, requirePermission('vyapari:khata'), updateVyapariAccountEntry)
-  .delete(verifyToken, requirePermission('vyapari:khata'), deleteVyapariAccountEntry);
+  .delete(verifyToken, requirePermission('vyapari:khata_delete'), deleteVyapariAccountEntry);
 
 // Vyapari Account Cycles (Settle / Reopen - Gated by vyapari:khata)
 router.post('/vyapari-accounts/:id/settle-cycle', verifyToken, requirePermission('vyapari:khata'), settleVyapariAccountCycle);
