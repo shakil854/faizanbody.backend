@@ -1,6 +1,7 @@
 import db from '../config/db.js';
 import { workerService } from './worker.service.js';
 import { orderService } from './order.service.js';
+import { truckAccountService } from './truckAccount.service.js';
 
 /**
  * ====================================================================
@@ -958,6 +959,139 @@ class StockService {
       totalCategories,
       lowStockCount,
       totalUnits,
+    };
+  }
+
+  async getDirectSellAccounts() {
+    const accounts = await truckAccountService.getAllAccounts();
+    return (accounts || []).map((a) => ({
+      id: a.id,
+      party_name: a.party_name || '',
+      truck_no: a.truck_no || '',
+      phone: a.phone || '',
+      page_no: a.page_no ?? null,
+    }));
+  }
+
+  async directSell({ truck_account_id, items = [], date, notes = '' } = {}) {
+    const accountId = Number(truck_account_id);
+    if (!accountId) {
+      throw new Error('Truck account is required');
+    }
+
+    const account = await truckAccountService.getAccountById(accountId);
+    if (!account) {
+      throw new Error('Selected truck account not found');
+    }
+
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new Error('At least one stock item is required for direct sell');
+    }
+
+    const txDate = formatDate(date);
+    const cleanNotes = (notes || '').trim();
+
+    // Validate all items & stock availability before deducting any
+    const requestedTotalsByItem = new Map();
+    const resolvedLines = [];
+
+    for (const line of items) {
+      const itemId = Number(line.item_id);
+      const qty = parseFloat(line.quantity);
+      const unitPrice = parseFloat(line.unit_price);
+
+      if (!itemId) {
+        throw new Error('Valid stock item is required');
+      }
+      if (isNaN(qty) || qty <= 0) {
+        throw new Error('Sell quantity must be greater than zero');
+      }
+      if (isNaN(unitPrice) || unitPrice < 0) {
+        throw new Error('Valid unit price (rate) is required');
+      }
+
+      const stockItem = await this.getItemById(itemId);
+      if (!stockItem) {
+        throw new Error(`Stock item #${itemId} not found`);
+      }
+
+      const prevRequested = requestedTotalsByItem.get(itemId) || 0;
+      const newRequested = prevRequested + qty;
+      if (newRequested > Number(stockItem.quantity)) {
+        throw new Error(
+          `Insufficient stock for "${stockItem.name}". Available: ${stockItem.quantity} ${stockItem.unit}`
+        );
+      }
+      requestedTotalsByItem.set(itemId, newRequested);
+
+      const lineTotal = Number((qty * unitPrice).toFixed(2));
+      resolvedLines.push({
+        stockItem,
+        qty,
+        unitPrice,
+        lineTotal,
+      });
+    }
+
+    // Deduct stock for each line
+    const updatedItemsMap = new Map();
+    for (const line of resolvedLines) {
+      const { stockItem, qty, unitPrice, lineTotal } = line;
+      const refParts = [
+        `Direct Sell → ${account.party_name}${account.truck_no ? ` (${account.truck_no})` : ''}`,
+        `@ ₹${unitPrice}/${stockItem.unit} = ₹${lineTotal}`,
+      ];
+      if (cleanNotes) refParts.push(cleanNotes);
+
+      const updated = await this.adjustStock(stockItem.id, {
+        type: 'OUT',
+        quantity: qty,
+        date: txDate,
+        reference_note: refParts.join(' | ').slice(0, 250),
+        truck_chassis_no: account.truck_no || null,
+      });
+      updatedItemsMap.set(stockItem.id, updated);
+    }
+
+    const totalAmount = Number(
+      resolvedLines.reduce((sum, l) => sum + l.lineTotal, 0).toFixed(2)
+    );
+
+    const summaryText = resolvedLines
+      .map((l) => `${l.stockItem.name} (${l.qty} ${l.stockItem.unit} × ₹${l.unitPrice})`)
+      .join(', ');
+    const particularsRaw = `Stock Sell: ${summaryText}${cleanNotes ? ` — ${cleanNotes}` : ''}`;
+    const particulars =
+      particularsRaw.length > 250 ? `${particularsRaw.slice(0, 247)}...` : particularsRaw;
+
+    const truckEntry = await truckAccountService.addEntry(accountId, {
+      type: 'udhar',
+      amount: totalAmount,
+      date: txDate,
+      particulars,
+      payment_mode: 'Cash',
+      add_to_rojmed: false,
+    });
+
+    return {
+      truck_account: {
+        id: account.id,
+        party_name: account.party_name,
+        truck_no: account.truck_no || '',
+        page_no: account.page_no ?? null,
+      },
+      truck_entry: truckEntry,
+      sold_items: resolvedLines.map((l) => ({
+        item_id: l.stockItem.id,
+        name: l.stockItem.name,
+        category_name: l.stockItem.category_name,
+        unit: l.stockItem.unit,
+        quantity: l.qty,
+        unit_price: l.unitPrice,
+        line_total: l.lineTotal,
+      })),
+      total_amount: totalAmount,
+      updated_items: Array.from(updatedItemsMap.values()),
     };
   }
 }

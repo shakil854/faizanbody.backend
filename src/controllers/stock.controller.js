@@ -230,3 +230,30 @@ export const getStockSummary = asyncHandler(async (req, res) => {
   const summary = await stockService.getStockSummary();
   return ApiResponse.success(res, summary, 'Stock summary metrics fetched');
 });
+
+export const getDirectSellAccounts = asyncHandler(async (req, res) => {
+  const accounts = await stockService.getDirectSellAccounts();
+  return ApiResponse.success(res, accounts, 'Truck accounts fetched for direct sell');
+});
+
+export const directSellStock = asyncHandler(async (req, res) => {
+  const { truck_account_id, items, date, notes } = req.body;
+  try {
+    const result = await stockService.directSell({
+      truck_account_id,
+      items,
+      date,
+      notes,
+    });
+    const canViewUnitPrice = hasUnitPricePermission(req.user);
+    const safeResult = {
+      ...result,
+      updated_items: Array.isArray(result.updated_items)
+        ? result.updated_items.map((item) => sanitizeItemForUser(item, canViewUnitPrice))
+        : [],
+    };
+    return ApiResponse.created(res, safeResult, 'Direct sell completed & added to truck account');
+  } catch (err) {
+    throw ApiError.badRequest(err.message);
+  }
+});
