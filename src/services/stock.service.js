@@ -23,6 +23,8 @@ let memoryTransactions = [];
 let nextTxId = 1;
 
 let memoryWorkerRatings = new Map(); // worker_id -> { worker_id, rating, note, updated_at }
+let memoryDirectSells = [];
+let nextDirectSellId = 1;
 
 // Format date helper
 function formatDate(val) {
@@ -1073,7 +1075,55 @@ class StockService {
       add_to_rojmed: false,
     });
 
+    const soldItemsPayload = resolvedLines.map((l) => ({
+      item_id: l.stockItem.id,
+      name: l.stockItem.name,
+      category_name: l.stockItem.category_name,
+      unit: l.stockItem.unit,
+      quantity: l.qty,
+      unit_price: l.unitPrice,
+      line_total: l.lineTotal,
+    }));
+
+    let directSellId = null;
+    try {
+      const [dsRes] = await db.query(
+        `INSERT INTO stock_direct_sells
+          (truck_account_id, party_name, truck_no, page_no, truck_entry_id, date, total_amount, notes, items_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          account.id,
+          account.party_name || '',
+          account.truck_no || null,
+          account.page_no ?? null,
+          truckEntry?.id || null,
+          txDate,
+          totalAmount,
+          cleanNotes || null,
+          JSON.stringify(soldItemsPayload),
+        ]
+      );
+      directSellId = dsRes.insertId;
+    } catch (dsErr) {
+      console.warn('⚠️ [StockService DirectSell History Fallback]:', dsErr.message);
+      directSellId = nextDirectSellId++;
+      memoryDirectSells.unshift({
+        id: directSellId,
+        truck_account_id: account.id,
+        party_name: account.party_name || '',
+        truck_no: account.truck_no || '',
+        page_no: account.page_no ?? null,
+        truck_entry_id: truckEntry?.id || null,
+        date: txDate,
+        total_amount: totalAmount,
+        notes: cleanNotes || '',
+        items: soldItemsPayload,
+        created_at: new Date().toISOString(),
+      });
+    }
+
     return {
+      direct_sell_id: directSellId,
       truck_account: {
         id: account.id,
         party_name: account.party_name,
@@ -1081,16 +1131,128 @@ class StockService {
         page_no: account.page_no ?? null,
       },
       truck_entry: truckEntry,
-      sold_items: resolvedLines.map((l) => ({
-        item_id: l.stockItem.id,
-        name: l.stockItem.name,
-        category_name: l.stockItem.category_name,
-        unit: l.stockItem.unit,
-        quantity: l.qty,
-        unit_price: l.unitPrice,
-        line_total: l.lineTotal,
-      })),
+      sold_items: soldItemsPayload,
       total_amount: totalAmount,
+      updated_items: Array.from(updatedItemsMap.values()),
+    };
+  }
+
+  async getDirectSellHistory() {
+    try {
+      const [rows] = await db.query(
+        `SELECT * FROM stock_direct_sells ORDER BY date DESC, id DESC LIMIT 300`
+      );
+      return rows.map((r) => {
+        let items = [];
+        try {
+          items = typeof r.items_json === 'string' ? JSON.parse(r.items_json) : r.items_json || [];
+        } catch {
+          items = [];
+        }
+        return {
+          id: r.id,
+          truck_account_id: r.truck_account_id,
+          party_name: r.party_name || '',
+          truck_no: r.truck_no || '',
+          page_no: r.page_no !== null && r.page_no !== undefined ? Number(r.page_no) : null,
+          truck_entry_id: r.truck_entry_id ? Number(r.truck_entry_id) : null,
+          date: formatDate(r.date),
+          total_amount: Number(r.total_amount) || 0,
+          notes: r.notes || '',
+          items: Array.isArray(items) ? items : [],
+          created_at: r.created_at,
+        };
+      });
+    } catch (err) {
+      console.warn('⚠️ [StockService DirectSellHistory DB Warning - Using Memory Store]:', err.message);
+      return [...memoryDirectSells];
+    }
+  }
+
+  async returnDirectSell(id) {
+    const numId = Number(id);
+    if (!numId) throw new Error('Invalid direct sell ID');
+
+    let record = null;
+    let fromDb = false;
+
+    try {
+      const [rows] = await db.query('SELECT * FROM stock_direct_sells WHERE id = ? LIMIT 1', [numId]);
+      if (rows && rows.length > 0) {
+        const r = rows[0];
+        let items = [];
+        try {
+          items = typeof r.items_json === 'string' ? JSON.parse(r.items_json) : r.items_json || [];
+        } catch {
+          items = [];
+        }
+        record = {
+          id: r.id,
+          truck_account_id: r.truck_account_id,
+          party_name: r.party_name || '',
+          truck_no: r.truck_no || '',
+          truck_entry_id: r.truck_entry_id ? Number(r.truck_entry_id) : null,
+          items: Array.isArray(items) ? items : [],
+        };
+        fromDb = true;
+      }
+    } catch (err) {
+      console.warn('⚠️ [StockService ReturnDirectSell DB Lookup Warning]:', err.message);
+    }
+
+    if (!record) {
+      const memIdx = memoryDirectSells.findIndex((s) => s.id === numId);
+      if (memIdx !== -1) {
+        record = memoryDirectSells[memIdx];
+      }
+    }
+
+    if (!record) {
+      throw new Error('Direct sell record not found');
+    }
+
+    // 1. Add sold stock quantities back via RETURN adjustment
+    const updatedItemsMap = new Map();
+    const todayDate = formatDate();
+    for (const line of record.items || []) {
+      const itemId = Number(line.item_id);
+      const qty = parseFloat(line.quantity) || 0;
+      if (!itemId || qty <= 0) continue;
+
+      try {
+        const updated = await this.adjustStock(itemId, {
+          type: 'RETURN',
+          quantity: qty,
+          date: todayDate,
+          reference_note: `Direct Sell Return ← ${record.party_name}${record.truck_no ? ` (${record.truck_no})` : ''}`.slice(0, 250),
+          truck_chassis_no: record.truck_no || null,
+        });
+        updatedItemsMap.set(itemId, updated);
+      } catch (adjErr) {
+        console.warn(`⚠️ [DirectSell Return] Could not restore item #${itemId}:`, adjErr.message);
+      }
+    }
+
+    // 2. Delete the linked Truck Account udhar entry if present
+    if (record.truck_account_id && record.truck_entry_id) {
+      await truckAccountService
+        .deleteEntry(record.truck_account_id, record.truck_entry_id)
+        .catch((err) => {
+          console.warn('⚠️ [DirectSell Return] Could not delete truck entry:', err.message);
+        });
+    }
+
+    // 3. Remove the direct sell history record
+    if (fromDb) {
+      await db.query('DELETE FROM stock_direct_sells WHERE id = ?', [numId]);
+    } else {
+      memoryDirectSells = memoryDirectSells.filter((s) => s.id !== numId);
+    }
+
+    return {
+      id: numId,
+      party_name: record.party_name,
+      returned_items: record.items,
       updated_items: Array.from(updatedItemsMap.values()),
     };
   }

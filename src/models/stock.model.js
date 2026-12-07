@@ -91,9 +91,33 @@ export const StockWorkerRatingModel = {
   initialSeed: [],
 };
 
+export const StockDirectSellModel = {
+  tableName: 'stock_direct_sells',
+  columns: {
+    id: 'INT AUTO_INCREMENT PRIMARY KEY',
+    truck_account_id: 'INT NOT NULL',
+    party_name: 'VARCHAR(255) NOT NULL',
+    truck_no: 'VARCHAR(100) NULL',
+    page_no: 'INT NULL',
+    truck_entry_id: 'INT NULL',
+    date: 'DATE NOT NULL',
+    total_amount: 'DECIMAL(12, 2) NOT NULL DEFAULT 0.00',
+    notes: 'VARCHAR(255) NULL',
+    items_json: 'LONGTEXT NOT NULL',
+    created_at: 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP',
+    updated_at: 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP',
+  },
+  indexes: [
+    { name: 'idx_stock_ds_account', column: 'truck_account_id' },
+    { name: 'idx_stock_ds_date', column: 'date' },
+  ],
+  initialSeed: [],
+};
+
 export default {
   StockCategoryModel,
   StockItemModel,
   StockTransactionModel,
   StockWorkerRatingModel,
+  StockDirectSellModel,
 };

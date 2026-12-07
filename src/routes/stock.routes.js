@@ -18,6 +18,8 @@ import {
   rateWorkerMaterial,
   getDirectSellAccounts,
   directSellStock,
+  getDirectSellHistory,
+  returnDirectSell,
 } from '../controllers/stock.controller.js';
 import { verifyToken, requirePermission, requireAnyPermission } from '../middlewares/auth.middleware.js';
 
@@ -54,7 +56,9 @@ router.route('/stock/items/:id')
 // Direct Sell (Stock -> Truck Account)
 // Accounts dropdown is available to any authenticated user (returns only party_name/truck_no/page_no, no balances)
 router.get('/stock/direct-sell/accounts', verifyToken, getDirectSellAccounts);
+router.get('/stock/direct-sell/history', verifyToken, requirePermission('stock:direct_sell'), getDirectSellHistory);
 router.post('/stock/direct-sell', verifyToken, requirePermission('stock:direct_sell'), directSellStock);
+router.delete('/stock/direct-sell/:id', verifyToken, requirePermission('stock:direct_sell'), returnDirectSell);
 
 // Stock Adjustments (IN / OUT) & History
 router.post('/stock/items/:id/adjust', verifyToken, requirePermission('stock:adjust'), adjustStock);

@@ -257,3 +257,25 @@ export const directSellStock = asyncHandler(async (req, res) => {
     throw ApiError.badRequest(err.message);
   }
 });
+
+export const getDirectSellHistory = asyncHandler(async (req, res) => {
+  const history = await stockService.getDirectSellHistory();
+  return ApiResponse.success(res, history, 'Direct sell history fetched');
+});
+
+export const returnDirectSell = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  try {
+    const result = await stockService.returnDirectSell(id);
+    const canViewUnitPrice = hasUnitPricePermission(req.user);
+    const safeResult = {
+      ...result,
+      updated_items: Array.isArray(result.updated_items)
+        ? result.updated_items.map((item) => sanitizeItemForUser(item, canViewUnitPrice))
+        : [],
+    };
+    return ApiResponse.success(res, safeResult, 'Direct sell returned & stock restored');
+  } catch (err) {
+    throw ApiError.badRequest(err.message);
+  }
+});

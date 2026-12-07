@@ -8,6 +8,7 @@ import {
   StockItemModel,
   StockTransactionModel,
   StockWorkerRatingModel,
+  StockDirectSellModel,
 } from './stock.model.js';
 import { SettingModel } from './setting.model.js';
 import { SessionModel } from './session.model.js';
@@ -28,6 +29,7 @@ export const models = [
   StockItemModel,
   StockTransactionModel,
   StockWorkerRatingModel,
+  StockDirectSellModel,
   SettingModel,
   SessionModel,
   QuotationModel,
@@ -53,6 +55,7 @@ export {
   StockItemModel,
   StockTransactionModel,
   StockWorkerRatingModel,
+  StockDirectSellModel,
   SettingModel,
   SessionModel,
   QuotationModel,
