@@ -395,7 +395,12 @@ class StockService {
     const category_name = data.category_name !== undefined ? data.category_name.trim() : existing.category_name;
     const unit = data.unit !== undefined ? data.unit.trim() : existing.unit;
     const min_alert_quantity = data.min_alert_quantity !== undefined ? parseFloat(data.min_alert_quantity) || 0 : existing.min_alert_quantity;
-    const unit_price = data.unit_price !== undefined && data.unit_price !== '' && data.unit_price !== null ? parseFloat(data.unit_price) : null;
+    const unit_price =
+      data.unit_price === undefined
+        ? existing.unit_price
+        : data.unit_price !== '' && data.unit_price !== null
+        ? parseFloat(data.unit_price)
+        : null;
     const location = data.location !== undefined ? data.location.trim() : existing.location;
     const notes = data.notes !== undefined ? data.notes.trim() : existing.notes;
 

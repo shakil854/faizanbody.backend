@@ -3,6 +3,39 @@ import { ApiResponse } from '../utils/apiResponse.js';
 import { ApiError } from '../utils/apiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
+const hasUnitPricePermission = (user) =>
+  user?.role === 'admin' ||
+  (Array.isArray(user?.permissions) && user.permissions.includes('stock:unit_price'));
+
+const sanitizeItemForUser = (item, canViewUnitPrice) => {
+  if (!item || canViewUnitPrice) return item;
+  const { unit_price, ...rest } = item;
+  return rest;
+};
+
+const sanitizeUsageForUser = (analytics, canViewUnitPrice) => {
+  if (!analytics || canViewUnitPrice) return analytics;
+  const stripTxPrice = (tx) => {
+    const { unit_price, ...rest } = tx;
+    return rest;
+  };
+  return {
+    ...analytics,
+    byOrder: Array.isArray(analytics.byOrder)
+      ? analytics.byOrder.map(({ total_value, items, ...rest }) => ({
+          ...rest,
+          items: Array.isArray(items) ? items.map(stripTxPrice) : items,
+        }))
+      : analytics.byOrder,
+    byWorker: Array.isArray(analytics.byWorker)
+      ? analytics.byWorker.map(({ total_value, items, ...rest }) => ({
+          ...rest,
+          items: Array.isArray(items) ? items.map(stripTxPrice) : items,
+        }))
+      : analytics.byWorker,
+  };
+};
+
 /* ====================================================================
  * 🏷️ Categories
  * ==================================================================== */
@@ -65,7 +98,9 @@ export const getItems = asyncHandler(async (req, res) => {
     category,
     lowStockOnly: lowStockOnly === 'true' || lowStockOnly === true,
   });
-  return ApiResponse.success(res, items, 'Stock items fetched successfully');
+  const canViewUnitPrice = hasUnitPricePermission(req.user);
+  const safeItems = items.map((item) => sanitizeItemForUser(item, canViewUnitPrice));
+  return ApiResponse.success(res, safeItems, 'Stock items fetched successfully');
 });
 
 export const getItemById = asyncHandler(async (req, res) => {
@@ -74,7 +109,8 @@ export const getItemById = asyncHandler(async (req, res) => {
   if (!item) {
     throw ApiError.notFound('Stock item not found');
   }
-  return ApiResponse.success(res, item, 'Stock item details retrieved');
+  const canViewUnitPrice = hasUnitPricePermission(req.user);
+  return ApiResponse.success(res, sanitizeItemForUser(item, canViewUnitPrice), 'Stock item details retrieved');
 });
 
 export const createItem = asyncHandler(async (req, res) => {
@@ -86,17 +122,21 @@ export const createItem = asyncHandler(async (req, res) => {
     throw ApiError.badRequest('Category is required (कैटेगरी चुनना आवश्यक है)');
   }
 
-  const newItem = await stockService.createItem(req.body);
-  return ApiResponse.created(res, newItem, 'Stock item created successfully');
+  const canViewUnitPrice = hasUnitPricePermission(req.user);
+  const payload = canViewUnitPrice ? req.body : (({ unit_price, ...rest }) => rest)(req.body);
+  const newItem = await stockService.createItem(payload);
+  return ApiResponse.created(res, sanitizeItemForUser(newItem, canViewUnitPrice), 'Stock item created successfully');
 });
 
 export const updateItem = asyncHandler(async (req, res) => {
   const { id } = req.params;
-  const updated = await stockService.updateItem(id, req.body);
+  const canViewUnitPrice = hasUnitPricePermission(req.user);
+  const payload = canViewUnitPrice ? req.body : (({ unit_price, ...rest }) => rest)(req.body);
+  const updated = await stockService.updateItem(id, payload);
   if (!updated) {
     throw ApiError.notFound('Stock item not found');
   }
-  return ApiResponse.success(res, updated, 'Stock item updated successfully');
+  return ApiResponse.success(res, sanitizeItemForUser(updated, canViewUnitPrice), 'Stock item updated successfully');
 });
 
 export const deleteItem = asyncHandler(async (req, res) => {
@@ -155,7 +195,8 @@ export const adjustStock = asyncHandler(async (req, res) => {
 export const getUsageAnalytics = asyncHandler(async (req, res) => {
   const { workerId, orderId } = req.query;
   const analytics = await stockService.getUsageAnalytics({ workerId, orderId });
-  return ApiResponse.success(res, analytics, 'Stock usage analytics fetched successfully');
+  const canViewUnitPrice = hasUnitPricePermission(req.user);
+  return ApiResponse.success(res, sanitizeUsageForUser(analytics, canViewUnitPrice), 'Stock usage analytics fetched successfully');
 });
 
 export const getIssueOptions = asyncHandler(async (req, res) => {
