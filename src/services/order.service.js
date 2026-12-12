@@ -434,15 +434,24 @@ class OrderService {
   }
 
   /**
-   * Delete all photos from an order and storage
+   * Delete all photos (or all photos of a specific photoType) from an order and storage
    */
-  async deleteAllPhotosFromOrder(id) {
+  async deleteAllPhotosFromOrder(id, photoType = null) {
     const numId = Number(id);
     const order = await this.getOrderById(numId);
     if (!order) return null;
 
     const currentPhotos = Array.isArray(order.photos) ? order.photos : [];
-    for (const p of currentPhotos) {
+    const matchesType = (p) => {
+      if (!photoType) return true;
+      const t = p?.photoType || 'work_progress';
+      return t === photoType;
+    };
+
+    const photosToDelete = currentPhotos.filter(matchesType);
+    const remainingPhotos = photoType ? currentPhotos.filter((p) => !matchesType(p)) : [];
+
+    for (const p of photosToDelete) {
       const keyToDelete = typeof p === 'string' ? p : (p?.key || p?.url);
       if (keyToDelete) {
         try {
@@ -453,7 +462,7 @@ class OrderService {
       }
     }
 
-    return this.updateOrder(numId, { ...order, photos: [] });
+    return this.updateOrder(numId, { ...order, photos: remainingPhotos });
   }
 
   async deleteOrder(id) {

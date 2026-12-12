@@ -109,16 +109,19 @@ export const uploadPhotos = asyncHandler(async (req, res) => {
     throw ApiError.notFound('Work order not found');
   }
 
+  const photoType = req.body?.photoType === 'reference_design' ? 'reference_design' : 'work_progress';
+
   const uploadedList = await Promise.all(
-    files.map((file) =>
-      r2Service.uploadPhoto({
+    files.map(async (file) => {
+      const uploaded = await r2Service.uploadPhoto({
         buffer: file.buffer,
         originalname: file.originalname,
         mimetype: file.mimetype,
         size: file.size,
         orderId: id,
-      })
-    )
+      });
+      return { ...uploaded, photoType };
+    })
   );
 
   const updatedOrder = await orderService.addPhotosToOrder(id, uploadedList);
@@ -142,7 +145,8 @@ export const deletePhoto = asyncHandler(async (req, res) => {
  */
 export const deleteAllPhotos = asyncHandler(async (req, res) => {
   const { id } = req.params;
-  const updatedOrder = await orderService.deleteAllPhotosFromOrder(id);
+  const photoType = req.query?.photoType || null;
+  const updatedOrder = await orderService.deleteAllPhotosFromOrder(id, photoType);
   if (!updatedOrder) {
     throw ApiError.notFound('Order not found');
   }
