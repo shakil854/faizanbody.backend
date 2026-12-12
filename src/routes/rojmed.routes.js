@@ -26,7 +26,7 @@ router.get(
 router.put(
   '/rojmed/opening',
   verifyToken,
-  requireAnyPermission('rojmed:create', 'rojmed:edit'),
+  requirePermission('rojmed:opening'),
   setRojmedOpening
 );
 
