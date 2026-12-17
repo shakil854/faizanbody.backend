@@ -13,6 +13,7 @@ import vyapariRoutes from './vyapari.routes.js';
 import rojmedRoutes from './rojmed.routes.js';
 import upiRojmedRoutes from './upiRojmed.routes.js';
 import deleteRequestRoutes from './deleteRequest.routes.js';
+import noteRoutes from './note.routes.js';
 
 const router = Router();
 
@@ -31,6 +32,7 @@ router.use('/', vyapariRoutes);
 router.use('/', rojmedRoutes);
 router.use('/', upiRojmedRoutes);
 router.use('/', deleteRequestRoutes);
+router.use('/', noteRoutes);
 
 export default router;
 

@@ -18,6 +18,7 @@ import { VyapariAccountModel, VyapariAccountEntryModel } from './vyapari.model.j
 import { RojmedEntryModel, RojmedOpeningModel } from './rojmed.model.js';
 import { UpiAccountModel, UpiTransactionModel } from './upiRojmed.model.js';
 import { DeleteRequestModel } from './deleteRequest.model.js';
+import { NoteModel } from './note.model.js';
 
 export const models = [
   WorkerModel,
@@ -43,6 +44,7 @@ export const models = [
   UpiAccountModel,
   UpiTransactionModel,
   DeleteRequestModel,
+  NoteModel,
 ];
 
 export {
@@ -69,6 +71,7 @@ export {
   UpiAccountModel,
   UpiTransactionModel,
   DeleteRequestModel,
+  NoteModel,
 };
 
 export default models;
