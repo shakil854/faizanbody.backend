@@ -35,7 +35,7 @@ router.route('/workers/:id/transactions')
   .post(verifyToken, requirePermission('workers:khata'), addWorkerTransaction);
 
 router.route('/workers/:id/transactions/:transactionId')
-  .put(verifyToken, requirePermission('workers:khata'), updateWorkerTransaction)
+  .put(verifyToken, requirePermission('workers:khata_delete'), updateWorkerTransaction)
   .delete(verifyToken, requirePermission('workers:khata_delete'), deleteWorkerTransaction);
 
 // Workers CRUD operations
