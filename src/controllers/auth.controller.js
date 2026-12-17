@@ -1,4 +1,5 @@
 import { authService } from '../services/auth.service.js';
+import { settingService } from '../services/setting.service.js';
 import * as sessionService from '../services/session.service.js';
 import { ApiResponse } from '../utils/apiResponse.js';
 import { ApiError } from '../utils/apiError.js';
@@ -121,4 +122,25 @@ export const changePassword = asyncHandler(async (req, res) => {
   });
 
   return ApiResponse.success(res, result, result.message);
+});
+
+export const getCalculatorLockStatus = asyncHandler(async (req, res) => {
+  const status = await settingService.getCalculatorLockStatus();
+  return ApiResponse.success(res, status, 'Calculator lock status fetched');
+});
+
+export const verifyCalculatorPin = asyncHandler(async (req, res) => {
+  const { pin } = req.body;
+  const result = await settingService.verifyCalculatorPin(pin);
+  return ApiResponse.success(res, result, 'Verification completed');
+});
+
+export const saveCalculatorLockSettings = asyncHandler(async (req, res) => {
+  const { enabled, pin } = req.body;
+  try {
+    const result = await settingService.saveCalculatorLockSettings({ enabled, pin });
+    return ApiResponse.success(res, result, 'Calculator lock settings updated successfully');
+  } catch (err) {
+    throw ApiError.badRequest(err.message);
+  }
 });

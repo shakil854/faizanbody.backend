@@ -1,4 +1,5 @@
 import db from '../config/db.js';
+import bcrypt from 'bcryptjs';
 
 export const settingService = {
   /**
@@ -108,6 +109,66 @@ export const settingService = {
       'Custom options for work order dropdown fields'
     );
     return cleaned;
+  },
+
+  /**
+   * Get global Calculator Lock status (never exposes the PIN hash)
+   */
+  async getCalculatorLockStatus() {
+    const saved = await this.getSetting('calculator_lock_settings', null);
+    const enabled = Boolean(saved?.enabled && saved?.pinHash);
+    const hasPin = Boolean(saved?.pinHash);
+    return { enabled, hasPin };
+  },
+
+  /**
+   * Save global Calculator Lock settings (Admin only)
+   */
+  async saveCalculatorLockSettings({ enabled, pin }) {
+    const existing = await this.getSetting('calculator_lock_settings', {});
+    let pinHash = existing?.pinHash || null;
+
+    if (pin !== undefined && pin !== null && String(pin).trim() !== '') {
+      const cleanPin = String(pin).trim();
+      if (cleanPin.length < 3 || cleanPin.length > 20) {
+        throw new Error('Secret calculator code must be between 3 and 20 characters');
+      }
+      pinHash = await bcrypt.hash(cleanPin, 10);
+    }
+
+    const nextEnabled = Boolean(enabled);
+    if (nextEnabled && !pinHash) {
+      throw new Error('Please set a secret calculator code before enabling Calculator Lock');
+    }
+
+    await this.setSetting(
+      'calculator_lock_settings',
+      { enabled: nextEnabled, pinHash },
+      'Global GST Calculator disguised app lock configuration'
+    );
+
+    return {
+      enabled: nextEnabled,
+      hasPin: Boolean(pinHash),
+    };
+  },
+
+  /**
+   * Verify entered calculator PIN against stored hash
+   */
+  async verifyCalculatorPin(pin) {
+    const saved = await this.getSetting('calculator_lock_settings', null);
+    if (!saved?.enabled || !saved?.pinHash) {
+      return { valid: false, enabled: Boolean(saved?.enabled) };
+    }
+
+    const cleanPin = String(pin ?? '').trim();
+    if (!cleanPin) {
+      return { valid: false, enabled: true };
+    }
+
+    const isMatch = await bcrypt.compare(cleanPin, saved.pinHash);
+    return { valid: isMatch, enabled: true };
   },
 };
 

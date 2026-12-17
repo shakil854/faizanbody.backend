@@ -11,6 +11,9 @@ import {
   getAllSessions,
   revokeSession,
   revokeUserSessions,
+  getCalculatorLockStatus,
+  verifyCalculatorPin,
+  saveCalculatorLockSettings,
 } from '../controllers/auth.controller.js';
 import { verifyToken, authorizeRoles } from '../middlewares/auth.middleware.js';
 
@@ -25,12 +28,15 @@ router.post('/auth/resend-login-otp', resendLoginOtp);
 router.post('/auth/forgot-password', forgotPassword);
 router.post('/auth/verify-otp', verifyOtp);
 router.post('/auth/reset-password', resetPassword);
+router.get('/auth/calculator-lock/status', getCalculatorLockStatus);
+router.post('/auth/calculator-lock/verify', verifyCalculatorPin);
 
 // ==========================================
 // 🔒 Protected Authenticated Routes
 // ==========================================
 router.get('/auth/me', verifyToken, getMe);
 router.post('/auth/change-password', verifyToken, changePassword);
+router.put('/auth/calculator-lock/settings', verifyToken, authorizeRoles('admin'), saveCalculatorLockSettings);
 
 // ==========================================
 // 🛡️ Device Tracking & Remote Logout (Admin)
