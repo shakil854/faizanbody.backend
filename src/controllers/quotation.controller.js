@@ -50,11 +50,12 @@ export const deleteQuotation = asyncHandler(async (req, res) => {
 
 export const approveQuotation = asyncHandler(async (req, res) => {
   const { id } = req.params;
-  const result = await quotationService.approveQuotation(id);
+  const { vehicleCount = 1, chassisNumbers = [] } = req.body || {};
+  const result = await quotationService.approveQuotation(id, { vehicleCount, chassisNumbers });
   return ApiResponse.success(
     res,
     result,
-    'Quotation approved! Incoming Order & Truck Account (Udhar) updated successfully'
+    'Quotation approved! Incoming Order(s) & Truck Account (Udhar) updated successfully'
   );
 });
 

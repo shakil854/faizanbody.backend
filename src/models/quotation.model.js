@@ -26,6 +26,8 @@ export const QuotationModel = {
     notes: 'TEXT NULL',
     status: "VARCHAR(50) DEFAULT 'Draft'",
     approved_order_id: 'INT NULL',
+    approved_order_ids: 'JSON NULL',
+    approved_vehicle_count: 'INT NULL DEFAULT 1',
     approved_truck_account_id: 'INT NULL',
     approved_truck_entry_id: 'INT NULL',
     approved_truck_account_created: 'TINYINT(1) NULL DEFAULT 0',

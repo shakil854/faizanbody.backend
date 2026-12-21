@@ -36,6 +36,7 @@ const formatQuotationRow = (row) => {
   if (!row) return null;
   const items = parseJson(row.items, []);
   const bodyCalc = parseJson(row.body_calc, null);
+  const approvedOrderIds = parseJson(row.approved_order_ids, null);
   return {
     id: row.id,
     quotation_no: row.quotation_no,
@@ -55,6 +56,8 @@ const formatQuotationRow = (row) => {
     notes: row.notes || '',
     status: row.status || 'Draft',
     approved_order_id: row.approved_order_id ? Number(row.approved_order_id) : null,
+    approved_order_ids: Array.isArray(approvedOrderIds) ? approvedOrderIds.map(Number).filter(Boolean) : [],
+    approved_vehicle_count: row.approved_vehicle_count ? Number(row.approved_vehicle_count) : 1,
     approved_truck_account_id: row.approved_truck_account_id ? Number(row.approved_truck_account_id) : null,
     approved_truck_entry_id: row.approved_truck_entry_id ? Number(row.approved_truck_entry_id) : null,
     approved_truck_account_created: Boolean(row.approved_truck_account_created),
@@ -457,13 +460,26 @@ class QuotationService {
   /**
    * Helper to persist approval tracking fields safely in SQL & Memory
    */
-  async _setApprovalTracking(numId, { status, orderId, truckAccountId, truckEntryId, truckAccountCreated }) {
+  async _setApprovalTracking(
+    numId,
+    { status, orderId, orderIds = null, vehicleCount = 1, truckAccountId, truckEntryId, truckAccountCreated }
+  ) {
+    const serializedOrderIds = Array.isArray(orderIds) && orderIds.length > 0 ? JSON.stringify(orderIds) : null;
     try {
       await db.query(
         `UPDATE quotations
-         SET status = ?, approved_order_id = ?, approved_truck_account_id = ?, approved_truck_entry_id = ?, approved_truck_account_created = ?
+         SET status = ?, approved_order_id = ?, approved_order_ids = ?, approved_vehicle_count = ?, approved_truck_account_id = ?, approved_truck_entry_id = ?, approved_truck_account_created = ?
          WHERE id = ?`,
-        [status, orderId, truckAccountId, truckEntryId, truckAccountCreated ? 1 : 0, numId]
+        [
+          status,
+          orderId,
+          serializedOrderIds,
+          vehicleCount,
+          truckAccountId,
+          truckEntryId,
+          truckAccountCreated ? 1 : 0,
+          numId,
+        ]
       );
     } catch (err) {
       console.warn('⚠️ [QuotationService _setApprovalTracking DB Fallback]:', err.message);
@@ -473,6 +489,8 @@ class QuotationService {
           ...memoryQuotations[idx],
           status,
           approved_order_id: orderId,
+          approved_order_ids: Array.isArray(orderIds) ? orderIds : [],
+          approved_vehicle_count: vehicleCount,
           approved_truck_account_id: truckAccountId,
           approved_truck_entry_id: truckEntryId,
           approved_truck_account_created: truckAccountCreated ? 1 : 0,
@@ -485,11 +503,11 @@ class QuotationService {
   /**
    * Admin Approve Quotation:
    * 1. Marks quotation status as 'Approved'
-   * 2. Creates an Incoming Work Order with the top 4 fields (order_date, owner_name, mobile_number, truck_chassis_no)
+   * 2. Creates N Incoming Work Orders (1..vehicleCount) with owner_name, mobile_number, order_date, and each truck's chassis number
    * 3. Finds an existing Truck Account (by party_name / truck_no / phone) OR creates one if none exists,
-   *    then posts final_price as an Udhar entry.
+   *    then posts (final_price * vehicleCount) as a combined Udhar entry.
    */
-  async approveQuotation(id) {
+  async approveQuotation(id, { vehicleCount = 1, chassisNumbers = [] } = {}) {
     const numId = Number(id);
     const quote = await this.getQuotationById(numId);
     if (!quote) {
@@ -503,22 +521,42 @@ class QuotationService {
       throw err;
     }
 
+    const count = Math.max(1, Math.min(50, Math.floor(Number(vehicleCount) || 1)));
     const todayStr = new Date().toISOString().split('T')[0];
     const orderDate = quote.quotation_date || todayStr;
 
-    // 1. Create Incoming Work Order with the 4 header fields
-    const createdOrder = await orderService.createOrder({
-      order_date: orderDate,
-      owner_name: quote.customer_name || '',
-      mobile_number: quote.mobile_number || '',
-      truck_chassis_no: quote.truck_chassis_no || '',
-      status: 'Incoming',
-      notes: `Approved from Quotation ${quote.quotation_no}${quote.notes ? ` • ${quote.notes}` : ''}`,
+    const resolvedChassisList = Array.from({ length: count }, (_, idx) => {
+      if (Array.isArray(chassisNumbers) && chassisNumbers[idx] !== undefined) {
+        return String(chassisNumbers[idx] || '').trim();
+      }
+      if (idx === 0) {
+        return (quote.truck_chassis_no || '').trim();
+      }
+      return '';
     });
 
+    // 1. Create N Incoming Work Orders
+    const createdOrders = [];
+    for (let i = 0; i < count; i += 1) {
+      const suffix = count > 1 ? ` (ગાડી ${i + 1}/${count})` : '';
+      const createdOrder = await orderService.createOrder({
+        order_date: orderDate,
+        owner_name: quote.customer_name || '',
+        mobile_number: quote.mobile_number || '',
+        truck_chassis_no: resolvedChassisList[i] || '',
+        status: 'Incoming',
+        notes: `Approved from Quotation ${quote.quotation_no}${suffix}${quote.notes ? ` • ${quote.notes}` : ''}`,
+      });
+      if (createdOrder) {
+        createdOrders.push(createdOrder);
+      }
+    }
+    const createdOrderIds = createdOrders.map((o) => Number(o.id)).filter(Boolean);
+
     // 2. Check if Truck Account already exists before creating a new one
+    const firstChassis = resolvedChassisList.find(Boolean) || (quote.truck_chassis_no || '').trim();
     const cleanName = (quote.customer_name || '').trim().toLowerCase();
-    const cleanTruck = (quote.truck_chassis_no || '').trim().toLowerCase();
+    const cleanTruck = firstChassis.toLowerCase();
     const cleanPhone = (quote.mobile_number || '').replace(/[^0-9]/g, '');
 
     const allTruckAccounts = await truckAccountService.getAllAccounts();
@@ -538,22 +576,28 @@ class QuotationService {
     if (!targetTruckAccount) {
       targetTruckAccount = await truckAccountService.createAccount({
         party_name: quote.customer_name || '',
-        truck_no: quote.truck_chassis_no || '',
+        truck_no: firstChassis,
         phone: quote.mobile_number || '',
         notes: `Created from Approved Quotation ${quote.quotation_no}`,
       });
       truckAccountCreated = true;
     }
 
-    // 3. Add Final Price as Udhar entry to the target Truck Account
-    const finalPrice = Number(quote.final_price) || 0;
+    // 3. Add combined Final Price (unitPrice * count) as Udhar entry to the target Truck Account
+    const unitPrice = Number(quote.final_price) || 0;
+    const totalAmount = Math.round(unitPrice * count * 100) / 100;
     let createdEntry = null;
-    if (targetTruckAccount && finalPrice > 0) {
+    if (targetTruckAccount && totalAmount > 0) {
+      const particulars =
+        count > 1
+          ? `Quotation ${quote.quotation_no} - ${count} ગાડી બોડી બિલ (₹${unitPrice.toLocaleString('en-IN')} × ${count})`
+          : `Quotation ${quote.quotation_no} - ગાડી બોડી બિલ`;
+
       createdEntry = await truckAccountService.addEntry(targetTruckAccount.id, {
         type: 'udhar',
-        amount: finalPrice,
+        amount: totalAmount,
         date: orderDate,
-        particulars: `Quotation ${quote.quotation_no} - ગાડી બોડી બિલ`,
+        particulars,
         payment_mode: 'Cash',
         add_to_rojmed: false,
       });
@@ -562,7 +606,9 @@ class QuotationService {
     // 4. Persist approval tracking IDs on the quotation so Unapprove can cleanly roll back
     const updatedQuote = await this._setApprovalTracking(numId, {
       status: 'Approved',
-      orderId: createdOrder?.id || null,
+      orderId: createdOrderIds[0] || null,
+      orderIds: createdOrderIds,
+      vehicleCount: count,
       truckAccountId: targetTruckAccount?.id || null,
       truckEntryId: createdEntry?.id || null,
       truckAccountCreated,
@@ -574,7 +620,10 @@ class QuotationService {
 
     return {
       quotation: updatedQuote,
-      order: createdOrder,
+      order: createdOrders[0] || null,
+      orders: createdOrders,
+      vehicleCount: count,
+      totalAmount,
       truckAccount: updatedTruckAccount,
       reusedExistingTruckAccount: !truckAccountCreated,
     };
@@ -583,7 +632,7 @@ class QuotationService {
   /**
    * Admin Unapprove Quotation:
    * Safely reverts an accidental approval:
-   * 1. Removes the auto-created Incoming Work Order (if any)
+   * 1. Removes all auto-created Incoming Work Orders (if any)
    * 2. Removes the auto-created Udhar entry from the Truck Account
    * 3. If a brand-new Truck Account was created for this approval (and has no other entries), removes it;
    *    otherwise keeps the existing Truck Account 100% intact
@@ -603,9 +652,16 @@ class QuotationService {
       throw err;
     }
 
-    // 1. Delete auto-created Incoming Order if tracked
-    if (quote.approved_order_id) {
-      await orderService.deleteOrder(quote.approved_order_id).catch(() => {});
+    // 1. Delete all auto-created Incoming Orders if tracked
+    const orderIdsToDelete =
+      Array.isArray(quote.approved_order_ids) && quote.approved_order_ids.length > 0
+        ? quote.approved_order_ids
+        : quote.approved_order_id
+        ? [quote.approved_order_id]
+        : [];
+
+    for (const orderId of orderIdsToDelete) {
+      await orderService.deleteOrder(orderId).catch(() => {});
     }
 
     // 2. Delete auto-created Udhar entry (and remove newly created empty Truck Account if applicable)
@@ -627,6 +683,8 @@ class QuotationService {
     const updatedQuote = await this._setApprovalTracking(numId, {
       status: 'Draft',
       orderId: null,
+      orderIds: null,
+      vehicleCount: 1,
       truckAccountId: null,
       truckEntryId: null,
       truckAccountCreated: false,
@@ -635,6 +693,7 @@ class QuotationService {
     return {
       quotation: updatedQuote,
       revertedOrderId: quote.approved_order_id || null,
+      revertedOrderIds: orderIdsToDelete,
       revertedTruckAccountId: quote.approved_truck_account_id || null,
     };
   }
