@@ -58,23 +58,25 @@ const getTransporter = () => {
  * @param {string} params.type - 'forgot_password' | 'change_password'
  */
 export async function sendOtpEmail({ toEmail, userName = 'User', otp, type = 'forgot_password' }) {
-  // Clean, professional subject without emojis or raw OTP digits (prevents Gmail spam classification)
+  // Put OTP at the start of subject and preheader so it is immediately visible in push notifications
   const subject = type === 'login'
-    ? 'Faizan Body Account - Login Verification Code'
+    ? `${otp} is your Faizan Body login code`
     : type === 'forgot_password'
-    ? 'Faizan Body Account - Password Reset Verification Code'
-    : 'Faizan Body Account - Security Verification Code';
+    ? `${otp} is your Faizan Body password reset code`
+    : `${otp} is your Faizan Body verification code`;
 
-  const actionText = type === 'login' ? 'login to' : 'verify';
+  const preheaderText = `${otp} is your verification code for Faizan Body. Valid for 10 minutes.`;
 
   const plainText = [
+    `${otp} is your Faizan Body verification code.`,
+    '',
     `Hello ${userName},`,
     '',
-    `Your login verification code for Faizan Body is: ${otp}`,
+    `Your verification code for Faizan Body is: ${otp}`,
     '',
-    'This code is valid for 10 minutes. Please enter this code in the application to complete your sign in.',
+    'This code is valid for 10 minutes. Please enter this code in the application to complete your verification.',
     '',
-    'If you did not make this login request, please change your password immediately or contact your administrator.',
+    'If you did not make this request, please change your password immediately or contact your administrator.',
     '',
     'Best regards,',
     'Faizan Body Build Team'
@@ -89,6 +91,9 @@ export async function sendOtpEmail({ toEmail, userName = 'User', otp, type = 'fo
       <title>${subject}</title>
     </head>
     <body style="margin: 0; padding: 20px; background-color: #f3f4f6; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1f2937;">
+      <div style="display: none; font-size: 1px; color: #f3f4f6; line-height: 1px; max-height: 0px; max-width: 0px; opacity: 0; overflow: hidden;">
+        ${preheaderText}
+      </div>
       <table align="center" border="0" cellpadding="0" cellspacing="0" width="100%" style="max-width: 500px; margin: 0 auto; background-color: #ffffff; border-radius: 12px; border: 1px solid #e5e7eb; overflow: hidden;">
         <!-- Header -->
         <tr>
