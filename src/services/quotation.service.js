@@ -536,6 +536,7 @@ class QuotationService {
     });
 
     // 1. Create N Incoming Work Orders
+    const batchGroupId = count > 1 ? `QT-${quote.id}` : null;
     const createdOrders = [];
     for (let i = 0; i < count; i += 1) {
       const suffix = count > 1 ? ` (ગાડી ${i + 1}/${count})` : '';
@@ -545,6 +546,8 @@ class QuotationService {
         mobile_number: quote.mobile_number || '',
         truck_chassis_no: resolvedChassisList[i] || '',
         status: 'Incoming',
+        quotation_id: quote.id,
+        batch_group_id: batchGroupId,
         notes: `Approved from Quotation ${quote.quotation_no}${suffix}${quote.notes ? ` • ${quote.notes}` : ''}`,
       });
       if (createdOrder) {

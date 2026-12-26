@@ -32,6 +32,12 @@ function safeParseJson(data, fallback = null) {
 /**
  * Format order record from MySQL row or memory object
  */
+function extractLegacyBatchPrefix(notes) {
+  if (!notes || typeof notes !== 'string') return null;
+  const match = notes.match(/^(Approved from Quotation [^\s•(]+)\s+\(ગાડી \d+\/\d+\)/);
+  return match ? match[1] : null;
+}
+
 function formatOrderRow(row) {
   if (!row) return null;
   return {
@@ -62,6 +68,8 @@ function formatOrderRow(row) {
     party_owner_signature: row.party_owner_signature || '',
     notes: row.notes || '',
     photos: safeParseJson(row.photos, []),
+    quotation_id: row.quotation_id ? Number(row.quotation_id) : null,
+    batch_group_id: row.batch_group_id || null,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -173,8 +181,8 @@ class OrderService {
           order_no, order_date, condition_text, owner_name, mobile_number,
           entry_date, delivery_date, truck_chassis_no, shade_no, status,
           cabin_work, inside_work, body_work, accessories, finishing_work, machro,
-          md_signature, party_owner_signature, notes, photos
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          md_signature, party_owner_signature, notes, photos, quotation_id, batch_group_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           orderNo,
           formattedOrderDate,
@@ -196,6 +204,8 @@ class OrderService {
           data.party_owner_signature || '',
           data.notes || '',
           photosJson,
+          data.quotation_id ? Number(data.quotation_id) : null,
+          data.batch_group_id || null,
         ]
       );
 
@@ -229,6 +239,8 @@ class OrderService {
         party_owner_signature: data.party_owner_signature || '',
         notes: data.notes || '',
         photos: data.photos || [],
+        quotation_id: data.quotation_id ? Number(data.quotation_id) : null,
+        batch_group_id: data.batch_group_id || null,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       };
@@ -308,6 +320,59 @@ class OrderService {
         ]
       );
 
+      if (data.sync_to_batch) {
+        const legacyPrefix = !existing.batch_group_id ? extractLegacyBatchPrefix(existing.notes) : null;
+        if (existing.batch_group_id || legacyPrefix) {
+          const whereClause = existing.batch_group_id
+            ? 'batch_group_id = ? AND id != ?'
+            : 'notes LIKE ? AND id != ?';
+          const whereParam = existing.batch_group_id
+            ? existing.batch_group_id
+            : `${legacyPrefix} (ગાડી %`;
+
+          await db.query(
+            `UPDATE work_orders SET
+              order_date = ?,
+              condition_text = ?,
+              owner_name = ?,
+              mobile_number = ?,
+              entry_date = ?,
+              delivery_date = ?,
+              shade_no = ?,
+              status = ?,
+              cabin_work = ?,
+              inside_work = ?,
+              body_work = ?,
+              accessories = ?,
+              finishing_work = ?,
+              machro = ?,
+              md_signature = ?,
+              party_owner_signature = ?
+            WHERE ${whereClause}`,
+            [
+              formattedOrderDate,
+              data.condition_text ?? existing.condition_text,
+              data.owner_name ?? existing.owner_name,
+              data.mobile_number ?? existing.mobile_number,
+              formattedEntryDate,
+              formattedDeliveryDate,
+              data.shade_no ?? existing.shade_no,
+              data.status ?? existing.status,
+              cabinJson,
+              insideJson,
+              bodyJson,
+              accJson,
+              finishingJson,
+              machroJson,
+              data.md_signature ?? existing.md_signature,
+              data.party_owner_signature ?? existing.party_owner_signature,
+              whereParam,
+              numId,
+            ]
+          );
+        }
+      }
+
       return this.getOrderById(numId);
     } catch (error) {
       console.warn('⚠️ [OrderService DB Warning - Using Memory Store]:', error.message);
@@ -324,6 +389,41 @@ class OrderService {
         delivery_date: formattedDeliveryDate,
         updated_at: new Date().toISOString(),
       };
+
+      if (data.sync_to_batch) {
+        const legacyPrefix = !existing.batch_group_id ? extractLegacyBatchPrefix(existing.notes) : null;
+        if (existing.batch_group_id || legacyPrefix) {
+          memoryOrders.forEach((sib, idx) => {
+            if (sib.id === numId) return;
+            const matchesGroup = existing.batch_group_id
+              ? sib.batch_group_id === existing.batch_group_id
+              : typeof sib.notes === 'string' && sib.notes.startsWith(`${legacyPrefix} (ગાડી `);
+            if (!matchesGroup) return;
+
+            memoryOrders[idx] = {
+              ...sib,
+              order_date: formattedOrderDate,
+              condition_text: data.condition_text ?? existing.condition_text,
+              owner_name: data.owner_name ?? existing.owner_name,
+              mobile_number: data.mobile_number ?? existing.mobile_number,
+              entry_date: formattedEntryDate,
+              delivery_date: formattedDeliveryDate,
+              shade_no: data.shade_no ?? existing.shade_no,
+              status: data.status ?? existing.status,
+              cabin_work: data.cabin_work ?? existing.cabin_work,
+              inside_work: data.inside_work ?? existing.inside_work,
+              body_work: data.body_work ?? existing.body_work,
+              accessories: data.accessories ?? existing.accessories,
+              finishing_work: data.finishing_work ?? existing.finishing_work,
+              machro: data.machro ?? existing.machro,
+              md_signature: data.md_signature ?? existing.md_signature,
+              party_owner_signature: data.party_owner_signature ?? existing.party_owner_signature,
+              updated_at: new Date().toISOString(),
+            };
+          });
+        }
+      }
+
       return formatOrderRow(memoryOrders[index]);
     }
   }

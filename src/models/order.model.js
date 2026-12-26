@@ -27,6 +27,8 @@ export const OrderModel = {
     party_owner_signature: 'LONGTEXT NULL',
     notes: 'TEXT NULL',
     photos: 'JSON NULL',
+    quotation_id: 'INT NULL',
+    batch_group_id: 'VARCHAR(100) NULL',
     created_at: 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP',
     updated_at: 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP',
   },
@@ -36,6 +38,8 @@ export const OrderModel = {
     { name: 'idx_orders_date', column: 'order_date' },
     { name: 'idx_orders_delivery_date', column: 'delivery_date' },
     { name: 'idx_orders_status', column: 'status' },
+    { name: 'idx_orders_quotation', column: 'quotation_id' },
+    { name: 'idx_orders_batch_group', column: 'batch_group_id' },
   ],
   initialSeed: [],
 };
