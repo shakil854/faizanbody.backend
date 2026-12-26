@@ -29,5 +29,14 @@ export const uploadWorkerAadhar = multer({
   fileFilter,
 });
 
+export const uploadStockPhoto = multer({
+  storage,
+  limits: {
+    fileSize: 15 * 1024 * 1024, // 15 MB max
+    files: 1,
+  },
+  fileFilter,
+});
+
 export default uploadOrderPhotos;
 

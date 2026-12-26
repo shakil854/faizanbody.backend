@@ -1,4 +1,5 @@
 import { stockService } from '../services/stock.service.js';
+import { r2Service } from '../services/r2.service.js';
 import { ApiResponse } from '../utils/apiResponse.js';
 import { ApiError } from '../utils/apiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -146,6 +147,28 @@ export const deleteItem = asyncHandler(async (req, res) => {
     throw ApiError.notFound('Stock item not found');
   }
   return ApiResponse.success(res, { id }, 'Stock item deleted successfully');
+});
+
+/**
+ * Upload single stock item photo (via camera click or gallery file)
+ */
+export const uploadStockItemPhoto = asyncHandler(async (req, res) => {
+  const file = req.file || (req.files && req.files[0]);
+
+  if (!file) {
+    throw ApiError.badRequest('Please select or capture a stock item photo');
+  }
+
+  const itemId = req.body.itemId || 'common';
+  const uploaded = await r2Service.uploadStockPhoto({
+    buffer: file.buffer,
+    originalname: file.originalname,
+    mimetype: file.mimetype,
+    size: file.size,
+    itemId,
+  });
+
+  return ApiResponse.success(res, uploaded, 'Stock item photo uploaded successfully');
 });
 
 /* ====================================================================

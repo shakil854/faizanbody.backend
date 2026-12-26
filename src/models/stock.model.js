@@ -35,6 +35,7 @@ export const StockItemModel = {
     unit_price: 'DECIMAL(12, 2) NULL',
     location: 'VARCHAR(150) NULL',
     notes: 'TEXT NULL',
+    photo_url: 'VARCHAR(500) NULL',
     created_at: 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP',
     updated_at: 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP',
   },

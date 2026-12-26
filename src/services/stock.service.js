@@ -61,6 +61,7 @@ function formatItemRow(row) {
     unit_price: row.unit_price !== null && row.unit_price !== undefined ? Number(row.unit_price) : null,
     location: row.location || '',
     notes: row.notes || '',
+    photo_url: row.photo_url || null,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -315,6 +316,7 @@ class StockService {
     const unit_price = data.unit_price !== undefined && data.unit_price !== '' && data.unit_price !== null ? parseFloat(data.unit_price) : null;
     const location = (data.location || '').trim();
     const notes = (data.notes || '').trim();
+    const photo_url = data.photo_url ? String(data.photo_url).trim() : null;
 
     if (!name) throw new Error('Item name is required');
     if (!category_name) throw new Error('Category is required');
@@ -324,8 +326,8 @@ class StockService {
 
     try {
       const sql = `
-        INSERT INTO stock_items (name, category_name, unit, quantity, min_alert_quantity, unit_price, location, notes)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO stock_items (name, category_name, unit, quantity, min_alert_quantity, unit_price, location, notes, photo_url)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `;
       const [res] = await db.query(sql, [
         name,
@@ -336,6 +338,7 @@ class StockService {
         unit_price,
         location,
         notes,
+        photo_url,
       ]);
 
       const newItemId = res.insertId;
@@ -366,6 +369,7 @@ class StockService {
         unit_price,
         location,
         notes,
+        photo_url,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       };
@@ -406,6 +410,12 @@ class StockService {
         : null;
     const location = data.location !== undefined ? data.location.trim() : existing.location;
     const notes = data.notes !== undefined ? data.notes.trim() : existing.notes;
+    const photo_url =
+      data.photo_url === undefined
+        ? existing.photo_url
+        : data.photo_url
+        ? String(data.photo_url).trim()
+        : null;
 
     if (category_name) {
       await this.createCategory(category_name).catch(() => {});
@@ -414,10 +424,10 @@ class StockService {
     try {
       const sql = `
         UPDATE stock_items
-        SET name = ?, category_name = ?, unit = ?, min_alert_quantity = ?, unit_price = ?, location = ?, notes = ?
+        SET name = ?, category_name = ?, unit = ?, min_alert_quantity = ?, unit_price = ?, location = ?, notes = ?, photo_url = ?
         WHERE id = ?
       `;
-      await db.query(sql, [name, category_name, unit, min_alert_quantity, unit_price, location, notes, numId]);
+      await db.query(sql, [name, category_name, unit, min_alert_quantity, unit_price, location, notes, photo_url, numId]);
       return await this.getItemById(numId);
     } catch (err) {
       console.warn('⚠️ [StockService Update DB Warning - Using Memory Store]:', err.message);
@@ -432,6 +442,7 @@ class StockService {
           unit_price,
           location,
           notes,
+          photo_url,
           updated_at: new Date().toISOString(),
         };
         return formatItemRow(memoryItems[idx]);

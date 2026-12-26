@@ -9,6 +9,7 @@ import {
   createItem,
   updateItem,
   deleteItem,
+  uploadStockItemPhoto,
   adjustStock,
   getItemTransactions,
   getAllTransactions,
@@ -22,6 +23,7 @@ import {
   returnDirectSell,
 } from '../controllers/stock.controller.js';
 import { verifyToken, requirePermission, requireAnyPermission } from '../middlewares/auth.middleware.js';
+import { uploadStockPhoto } from '../middlewares/upload.middleware.js';
 
 const router = Router();
 
@@ -44,6 +46,14 @@ router.route('/stock/categories/:id')
   .delete(verifyToken, requirePermission('stock:category'), deleteCategory);
 
 // Stock Items CRUD
+router.post(
+  '/stock/upload-photo',
+  verifyToken,
+  requireAnyPermission('stock:create', 'stock:edit'),
+  uploadStockPhoto.any(),
+  uploadStockItemPhoto
+);
+
 router.route('/stock/items')
   .get(verifyToken, requireAnyPermission('stock:view', 'stock:direct_sell'), getItems)
   .post(verifyToken, requirePermission('stock:create'), createItem);
