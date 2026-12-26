@@ -17,6 +17,8 @@ export const UserModel = {
     otp_expires_at: 'DATETIME NULL',
     login_otp: 'VARCHAR(10) NULL',
     login_otp_expires_at: 'DATETIME NULL',
+    calc_lock_enabled: 'TINYINT(1) NULL DEFAULT NULL',
+    calc_lock_pin_hash: 'VARCHAR(255) NULL',
     created_at: 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP',
     updated_at: 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP',
   },

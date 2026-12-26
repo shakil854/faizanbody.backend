@@ -102,6 +102,39 @@ export async function verifyToken(req, res, next) {
 }
 
 /**
+ * Optional authentication middleware: attaches req.user if a valid Bearer token is present,
+ * otherwise proceeds without error (used for per-user + global fallback endpoints).
+ */
+export async function optionalVerifyToken(req, res, next) {
+  try {
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return next();
+    }
+    const token = authHeader.split(' ')[1];
+    if (!token) return next();
+
+    const decoded = jwt.verify(token, config.jwt.secret);
+    const [rows] = await db.query(
+      'SELECT id, name, email, mobile, role, permissions, is_active FROM users WHERE id = ? LIMIT 1',
+      [decoded.id]
+    );
+    if (!rows || rows.length === 0) return next();
+
+    const dbUser = rows[0];
+    if (dbUser.is_active === 0 || dbUser.is_active === false) return next();
+
+    req.user = {
+      ...dbUser,
+      permissions: [],
+    };
+  } catch {
+    // Ignore invalid/expired token for optional auth
+  }
+  return next();
+}
+
+/**
  * ====================================================================
  * 👑 Role-Based Authorization Middleware
  * ====================================================================

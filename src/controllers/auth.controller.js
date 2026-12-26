@@ -125,20 +125,34 @@ export const changePassword = asyncHandler(async (req, res) => {
 });
 
 export const getCalculatorLockStatus = asyncHandler(async (req, res) => {
-  const status = await settingService.getCalculatorLockStatus();
+  const isAdmin = req.user?.role === 'admin';
+  const requestedTarget = isAdmin ? req.query?.userId : undefined;
+  let userId = req.user?.id || null;
+  if (isAdmin && requestedTarget !== undefined && requestedTarget !== '') {
+    userId = requestedTarget === 'global' ? null : Number(requestedTarget);
+  }
+  const status = await settingService.getCalculatorLockStatus({ userId });
   return ApiResponse.success(res, status, 'Calculator lock status fetched');
 });
 
 export const verifyCalculatorPin = asyncHandler(async (req, res) => {
   const { pin } = req.body;
-  const result = await settingService.verifyCalculatorPin(pin);
+  const userId = req.user?.id || null;
+  const result = await settingService.verifyCalculatorPin(pin, { userId });
   return ApiResponse.success(res, result, 'Verification completed');
 });
 
 export const saveCalculatorLockSettings = asyncHandler(async (req, res) => {
-  const { enabled, pin } = req.body;
+  const { enabled, pin, targetUserId } = req.body;
+  const isAdmin = req.user?.role === 'admin';
+  let userId = req.user?.id || null;
+
+  if (isAdmin && targetUserId !== undefined && targetUserId !== '') {
+    userId = targetUserId === 'global' ? null : Number(targetUserId);
+  }
+
   try {
-    const result = await settingService.saveCalculatorLockSettings({ enabled, pin });
+    const result = await settingService.saveCalculatorLockSettings({ enabled, pin, userId });
     return ApiResponse.success(res, result, 'Calculator lock settings updated successfully');
   } catch (err) {
     throw ApiError.badRequest(err.message);

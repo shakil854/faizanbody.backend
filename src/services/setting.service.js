@@ -112,29 +112,80 @@ export const settingService = {
   },
 
   /**
-   * Get global Calculator Lock status (never exposes the PIN hash)
+   * Get Calculator Lock status for a specific user (if configured) or global fallback.
+   * Never exposes the PIN hash.
    */
-  async getCalculatorLockStatus() {
+  async getCalculatorLockStatus({ userId = null } = {}) {
+    if (userId) {
+      try {
+        const [rows] = await db.query(
+          'SELECT calc_lock_enabled, calc_lock_pin_hash FROM users WHERE id = ? LIMIT 1',
+          [Number(userId)]
+        );
+        if (rows && rows.length > 0) {
+          const u = rows[0];
+          const hasUserConfig = u.calc_lock_enabled !== null && u.calc_lock_enabled !== undefined;
+          if (hasUserConfig || u.calc_lock_pin_hash) {
+            const hasPin = Boolean(u.calc_lock_pin_hash);
+            const enabled = Boolean(Number(u.calc_lock_enabled) === 1 && hasPin);
+            return { enabled, hasPin, scope: 'user', userId: Number(userId) };
+          }
+        }
+      } catch (err) {
+        console.warn('⚠️ [CalculatorLock user lookup warning]:', err.message);
+      }
+    }
+
     const saved = await this.getSetting('calculator_lock_settings', null);
     const enabled = Boolean(saved?.enabled && saved?.pinHash);
     const hasPin = Boolean(saved?.pinHash);
-    return { enabled, hasPin };
+    return { enabled, hasPin, scope: 'global', userId: null };
   },
 
   /**
-   * Save global Calculator Lock settings (Admin only)
+   * Save Calculator Lock settings for a specific user (userId) or globally (userId = null)
    */
-  async saveCalculatorLockSettings({ enabled, pin }) {
-    const existing = await this.getSetting('calculator_lock_settings', {});
-    let pinHash = existing?.pinHash || null;
+  async saveCalculatorLockSettings({ enabled, pin, userId = null }) {
+    const cleanPin = pin !== undefined && pin !== null ? String(pin).trim() : '';
+    let newPinHash = null;
 
-    if (pin !== undefined && pin !== null && String(pin).trim() !== '') {
-      const cleanPin = String(pin).trim();
+    if (cleanPin !== '') {
       if (cleanPin.length < 3 || cleanPin.length > 20) {
         throw new Error('Secret calculator code must be between 3 and 20 characters');
       }
-      pinHash = await bcrypt.hash(cleanPin, 10);
+      newPinHash = await bcrypt.hash(cleanPin, 10);
     }
+
+    if (userId) {
+      const numUserId = Number(userId);
+      const [rows] = await db.query(
+        'SELECT id, calc_lock_pin_hash FROM users WHERE id = ? LIMIT 1',
+        [numUserId]
+      );
+      if (!rows || rows.length === 0) {
+        throw new Error('User not found');
+      }
+      const pinHash = newPinHash || rows[0].calc_lock_pin_hash || null;
+      const nextEnabled = Boolean(enabled);
+      if (nextEnabled && !pinHash) {
+        throw new Error('Please set a secret calculator code before enabling Calculator Lock');
+      }
+
+      await db.query(
+        'UPDATE users SET calc_lock_enabled = ?, calc_lock_pin_hash = ? WHERE id = ?',
+        [nextEnabled ? 1 : 0, pinHash, numUserId]
+      );
+
+      return {
+        enabled: nextEnabled,
+        hasPin: Boolean(pinHash),
+        scope: 'user',
+        userId: numUserId,
+      };
+    }
+
+    const existing = await this.getSetting('calculator_lock_settings', {});
+    const pinHash = newPinHash || existing?.pinHash || null;
 
     const nextEnabled = Boolean(enabled);
     if (nextEnabled && !pinHash) {
@@ -150,19 +201,47 @@ export const settingService = {
     return {
       enabled: nextEnabled,
       hasPin: Boolean(pinHash),
+      scope: 'global',
+      userId: null,
     };
   },
 
   /**
-   * Verify entered calculator PIN against stored hash
+   * Verify entered calculator PIN against user's hash (if configured) or global hash
    */
-  async verifyCalculatorPin(pin) {
+  async verifyCalculatorPin(pin, { userId = null } = {}) {
+    const cleanPin = String(pin ?? '').trim();
+
+    if (userId) {
+      try {
+        const [rows] = await db.query(
+          'SELECT calc_lock_enabled, calc_lock_pin_hash FROM users WHERE id = ? LIMIT 1',
+          [Number(userId)]
+        );
+        if (rows && rows.length > 0) {
+          const u = rows[0];
+          const hasUserConfig = u.calc_lock_enabled !== null && u.calc_lock_enabled !== undefined;
+          if (hasUserConfig || u.calc_lock_pin_hash) {
+            if (Number(u.calc_lock_enabled) !== 1 || !u.calc_lock_pin_hash) {
+              return { valid: false, enabled: false };
+            }
+            if (!cleanPin) {
+              return { valid: false, enabled: true };
+            }
+            const isMatch = await bcrypt.compare(cleanPin, u.calc_lock_pin_hash);
+            return { valid: isMatch, enabled: true };
+          }
+        }
+      } catch (err) {
+        console.warn('⚠️ [CalculatorLock user verify warning]:', err.message);
+      }
+    }
+
     const saved = await this.getSetting('calculator_lock_settings', null);
     if (!saved?.enabled || !saved?.pinHash) {
       return { valid: false, enabled: Boolean(saved?.enabled) };
     }
 
-    const cleanPin = String(pin ?? '').trim();
     if (!cleanPin) {
       return { valid: false, enabled: true };
     }
